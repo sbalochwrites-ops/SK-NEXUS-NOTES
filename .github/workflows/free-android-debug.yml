@@ -1,0 +1,59 @@
+name: Free Android debug verification
+on:
+  workflow_dispatch:
+  push:
+    branches: ['ci/free-android-debug-2026-12-21']
+    paths: ['.github/workflows/free-android-debug.yml']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Install Gradle with checksum verification
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          curl -fsSLo gradle.zip https://services.gradle.org/distributions/gradle-9.3.1-bin.zip
+          curl -fsSLo gradle.sha https://services.gradle.org/distributions/gradle-9.3.1-bin.zip.sha256
+          printf '%s  gradle.zip\n' "$(cat gradle.sha)" | sha256sum -c -
+          unzip -q gradle.zip
+          echo "$RUNNER_TEMP/gradle-9.3.1/bin" >> "$GITHUB_PATH"
+      - name: Install Android build requirements
+        shell: bash
+        run: |
+          set -euo pipefail
+          yes | sdkmanager --licenses >/dev/null || true
+          sdkmanager 'platforms;android-36.1' 'build-tools;36.0.0'
+      - name: Create disposable debug signing key
+        shell: bash
+        run: |
+          set -euo pipefail
+          rm -f debug.keystore
+          keytool -genkeypair -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 365 -dname 'CN=Debug,O=Local CI,C=US'
+      - name: Compile debug APK and debug AAB, run unit tests
+        run: gradle --no-daemon --max-workers=2 :app:assembleDebug :app:bundleDebug :app:testDebugUnitTest
+      - name: Verify outputs without storing paid artifacts
+        shell: bash
+        run: |
+          set -euo pipefail
+          apk=app/build/outputs/apk/debug/app-debug.apk
+          aab=app/build/outputs/bundle/debug/app-debug.aab
+          test -s "$apk"
+          test -s "$aab"
+          unzip -tq "$apk"
+          unzip -tq "$aab"
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify "$apk"
+          jarsigner -verify "$aab"
+          sha256sum "$apk" "$aab"
+          wc -c "$apk" "$aab"
+          echo 'Debug compilation verified; no deployment, release signing, cloud or artifact upload.'
