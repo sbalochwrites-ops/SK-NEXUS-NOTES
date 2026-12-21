@@ -2,7 +2,7 @@
 
 > A native Android note-taking application built with **Kotlin**, **Jetpack Compose**, and **Room Database**, with Firebase Auth, Firestore sync, and AI assistance in the current code.
 
-This is the recommended Android repository. The earlier [Nexus-Notes](https://github.com/sbalochwrites-ops/Nexus-Notes) repository is an older Android codebase, not a React/Next.js application.
+This is the recommended Android repository. The earlier [Nexus-Notes](https://github.com/sbalochwrites-ops/Nexus-Notes) repository is a private, older Android codebase (authorized access required), not a React/Next.js application.
 
 [![Android](https://img.shields.io/badge/Platform-Android-green.svg)](https://developer.android.com)
 [![Kotlin](https://img.shields.io/badge/Language-Kotlin-purple.svg)](https://kotlinlang.org)
@@ -18,7 +18,7 @@ This is the recommended Android repository. The earlier [Nexus-Notes](https://gi
 * **🎙️ Voice-to-Text Dictation:** Built-in speech recognition for effortless, hands-free note dictation.
 * **🏷️ Smart Categorization & Tags:** Organize thoughts with predefined categories (*Personal, Work, Ideas, Study, General*) and custom hashtag labels.
 * **📌 Pinned Notes Priority:** Pin critical thoughts and tasks to keep them anchored at the top of your feed.
-* **💾 Automatic Debounced Saving:** Never lose progress while drafting—smart auto-save captures updates seamlessly as you type.
+* **💾 Automatic Debounced Saving:** Debounced auto-save captures updates while typing; it does not guarantee recovery after a crash or destructive database migration.
 * **📊 Real-time Stats:** Live word and character counting for structured drafting.
 * **📦 JSON Backup & Export:** Export your entire notes collection to a JSON backup file on device storage via Android Storage Access Framework.
 * **🎨 Material 3 Dark Aesthetic:** Elegant edge-to-edge dark UI with high-contrast accents and custom adaptive launcher icon.
@@ -126,12 +126,17 @@ SK-NEXUS-NOTES/
 
 5. **Configure runtime features separately:**
    - Firebase Auth, Firestore and AI integration are present in the code. The Google Services plugin is configured to warn when `google-services.json` is missing.
+   - A successful APK build alone does not prove that the app can launch or sign in. The current MainActivity configures App Check and reads Firebase Auth without an offline-only startup path; a fresh install without a valid default Firebase app may fail or remain gated at sign-in. Do not treat the missing-config warning as a runtime fallback.
    - A successful APK build alone does not prove that the app can sign in or run cloud/AI features. Use an authorized development Firebase configuration matching the application ID `com.aistudio.appbuilder.xudvwz` and verify that no production services are accessed during testing.
-   - Do not commit private credentials, production signing keys or `.env`. No paid service is required just to attempt a local debug build.
+   - Do not commit private credentials, production signing keys or `.env`. No paid service is required just to attempt a local debug build. Do not invoke cloud or AI features during local build verification.
+
+### Note data safety
+
+The current Room database is version 4 and uses `fallbackToDestructiveMigration(dropAllTables = true)`. An upgrade without a defined migration path can erase local notes and recent searches. Export a backup before testing upgrades; use a disposable database/device profile. Do not ship an upgrade until migration paths and preservation tests are verified.
 
 ### APK CI status
 
-The draft `android.yml` is currently at the repository root, not under `.github/workflows/`. It also assumes an absent `android/` directory and Gradle Wrapper, uses JDK 11 and references the retired artifact upload v3 action. The workflow needs a separate repair and verified successful run before an APK can be considered CI-ready.
+The draft `android.yml` is currently at the repository root, not under `.github/workflows/`. It also assumes an absent `android/` directory and Gradle Wrapper, uses JDK 11 and references the retired artifact upload v3 action. The workflow needs a separate repair and verified successful run before an APK can be considered CI-ready. A proposed first run should be manual-only, with JDK 17, Gradle 9.3.1, SDK 36.1 and a generated debug key; build from the root and validate the APK at `app/build/outputs/apk/debug/app-debug.apk`. Do not move the current push-triggered draft into the workflows directory unchanged.
 
 ## 🧪 Testing
 
