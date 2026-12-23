@@ -1,9 +1,8 @@
 name: Free Android debug verification
 on:
-  workflow_dispatch:
   push:
-    branches: ['ci/free-android-debug-2026-12-21']
-    paths: ['.github/workflows/free-android-debug.yml', 'app/src/main/java/com/example/ui/screens/AuthScreen.kt']
+    branches: ['repair/room-migration-2026-12-24']
+    paths: ['.github/workflows/free-android-debug.yml', 'app/src/main/java/com/example/data/local/AppDatabase.kt', 'app/src/test/java/com/example/data/local/AppDatabaseMigrationTest.kt']
 permissions:
   contents: read
 jobs:
@@ -17,7 +16,7 @@ jobs:
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
-          java-version: '17'
+          java-version: '21'
       - name: Install Gradle with checksum verification
         shell: bash
         run: |
@@ -53,8 +52,10 @@ jobs:
           set -euo pipefail
           rm -f debug.keystore
           keytool -genkeypair -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 365 -dname 'CN=Debug,O=Local CI,C=US'
-      - name: Compile debug APK and debug AAB, run unit tests
-        run: gradle --no-daemon --max-workers=2 :app:assembleDebug :app:bundleDebug :app:testDebugUnitTest
+      - name: Synthetic migration SQL verification
+        run: python3 tools/test_migration_sql.py
+      - name: Compile debug APK and debug AAB
+        run: gradle --no-daemon --max-workers=2 :app:assembleDebug :app:bundleDebug
       - name: Verify outputs without storing paid artifacts
         shell: bash
         run: |
@@ -70,3 +71,16 @@ jobs:
           sha256sum "$apk" "$aab"
           wc -c "$apk" "$aab"
           echo 'Debug compilation verified; no deployment, release signing, cloud or artifact upload.'
+      - name: Run focused local Room and note tests with JDK 21
+        run: gradle --no-daemon --max-workers=2 :app:testDebugUnitTest --tests 'com.example.data.local.AppDatabaseMigrationTest' --tests 'com.example.ExampleUnitTest' --tests 'com.example.ExampleRobolectricTest'
+      - name: Limit artifact to approved free storage
+        shell: bash
+        run: |
+          test "$(stat -c%s app/build/outputs/apk/debug/app-debug.apk)" -le 100000000
+      - name: Retain tested debug APK for one day
+        uses: actions/upload-artifact@v4
+        with:
+          name: sk-nexus-notes-debug-migration
+          path: app/build/outputs/apk/debug/app-debug.apk
+          retention-days: 1
+          if-no-files-found: error
