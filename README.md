@@ -132,7 +132,7 @@ SK-NEXUS-NOTES/
 
 ### Note data safety
 
-The current Room database is version 4 and uses `fallbackToDestructiveMigration(dropAllTables = true)`. An upgrade without a defined migration path can erase local notes and recent searches. Export a backup before testing upgrades; use a disposable database/device profile. Do not ship an upgrade until migration paths and preservation tests are verified.
+The Room database remains version 4. Explicit 2→3 and 3→4 migrations preserve existing notes, recent searches, timestamps, IDs, and the AUTOINCREMENT sequence. Unsupported upgrades and downgrades fail rather than erase local data. Version 1 is absent from the repository history and is intentionally not guessed. Run `python3 tools/test_migration_sql.py` for synthetic SQLite checks; run `gradle :app:testDebugUnitTest --tests 'com.example.data.local.AppDatabaseMigrationTest'` for actual Room schema validation. Export a backup before device upgrade tests; no production release until verified.
 
 ### APK CI status
 

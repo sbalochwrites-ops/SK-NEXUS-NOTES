@@ -1,0 +1,86 @@
+name: Free Android debug verification
+on:
+  push:
+    branches: ['repair/room-migration-2026-12-24']
+    paths: ['.github/workflows/free-android-debug.yml', 'app/src/main/java/com/example/data/local/AppDatabase.kt', 'app/src/test/java/com/example/data/local/AppDatabaseMigrationTest.kt']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Install Gradle with checksum verification
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          curl -fsSLo gradle.zip https://services.gradle.org/distributions/gradle-9.3.1-bin.zip
+          curl -fsSLo gradle.sha https://services.gradle.org/distributions/gradle-9.3.1-bin.zip.sha256
+          printf '%s  gradle.zip\n' "$(cat gradle.sha)" | sha256sum -c -
+          unzip -q gradle.zip
+          echo "$RUNNER_TEMP/gradle-9.3.1/bin" >> "$GITHUB_PATH"
+      - name: Install Android build requirements
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdk="$RUNNER_TEMP/android-sdk"
+          mkdir -p "$sdk/cmdline-tools"
+          cd "$RUNNER_TEMP"
+          curl -fsSLo cmdline-tools.zip https://dl.google.com/android/repository/commandlinetools-linux-15859902_latest.zip
+          printf '%s  cmdline-tools.zip\n' '4e4c464f145a7512b57d088ac6c278c03c9eea610886b35a5e0804e74eedf583' | sha256sum -c -
+          unzip -q cmdline-tools.zip -d "$sdk/cmdline-tools"
+          mv "$sdk/cmdline-tools/cmdline-tools" "$sdk/cmdline-tools/latest"
+          export ANDROID_HOME="$sdk" ANDROID_SDK_ROOT="$sdk"
+          echo "ANDROID_HOME=$sdk" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$sdk" >> "$GITHUB_ENV"
+          echo "$sdk/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
+          set +o pipefail
+          yes | "$sdk/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$sdk" --licenses >/dev/null
+          set -o pipefail
+          "$sdk/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$sdk" 'platforms;android-36.1' 'build-tools;36.0.0'
+      - name: Create disposable debug signing key
+        shell: bash
+        run: |
+          set -euo pipefail
+          rm -f debug.keystore
+          keytool -genkeypair -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 365 -dname 'CN=Debug,O=Local CI,C=US'
+      - name: Synthetic migration SQL verification
+        run: python3 tools/test_migration_sql.py
+      - name: Compile debug APK and debug AAB
+        run: gradle --no-daemon --max-workers=2 :app:assembleDebug :app:bundleDebug
+      - name: Verify outputs without storing paid artifacts
+        shell: bash
+        run: |
+          set -euo pipefail
+          apk=app/build/outputs/apk/debug/app-debug.apk
+          aab=app/build/outputs/bundle/debug/app-debug.aab
+          test -s "$apk"
+          test -s "$aab"
+          unzip -tq "$apk"
+          unzip -tq "$aab"
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify "$apk"
+          jarsigner -verify "$aab"
+          sha256sum "$apk" "$aab"
+          wc -c "$apk" "$aab"
+          echo 'Debug compilation verified; no deployment, release signing, cloud or artifact upload.'
+      - name: Run focused local Room and note tests with JDK 21
+        run: gradle --no-daemon --max-workers=2 :app:testDebugUnitTest --tests 'com.example.data.local.AppDatabaseMigrationTest' --tests 'com.example.ExampleUnitTest' --tests 'com.example.ExampleRobolectricTest'
+      - name: Limit artifact to approved free storage
+        shell: bash
+        run: |
+          test "$(stat -c%s app/build/outputs/apk/debug/app-debug.apk)" -le 100000000
+      - name: Retain tested debug APK for one day
+        uses: actions/upload-artifact@v4
+        with:
+          name: sk-nexus-notes-debug-migration
+          path: app/build/outputs/apk/debug/app-debug.apk
+          retention-days: 1
+          if-no-files-found: error
