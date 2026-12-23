@@ -15,6 +15,10 @@ import java.util.UUID
 class AppDatabaseMigrationTest {
     private val context = ApplicationProvider.getApplicationContext<Context>()
 
+    // RoomDatabase 2.7.0 does not implement java.io.Closeable.
+    private inline fun <T> AppDatabase.withRoom(block: (AppDatabase) -> T): T =
+        try { block(this) } finally { close() }
+
     private fun fixture(version: Int, name: String) {
         context.openOrCreateDatabase(name, Context.MODE_PRIVATE, null).use { db ->
             db.execSQL("CREATE TABLE notes (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, title TEXT NOT NULL, content TEXT NOT NULL, category TEXT NOT NULL, tags TEXT NOT NULL, isPinned INTEGER NOT NULL, updatedAt INTEGER NOT NULL, createdAt INTEGER NOT NULL)")
@@ -34,7 +38,7 @@ class AppDatabaseMigrationTest {
             fixture(version, name)
             Room.databaseBuilder(context, AppDatabase::class.java, name)
                 .addMigrations(AppDatabase.MIGRATION_2_3, AppDatabase.MIGRATION_3_4)
-                .allowMainThreadQueries().build().use { room ->
+                .allowMainThreadQueries().build().withRoom { room ->
                     val db = room.openHelper.writableDatabase // invokes real Room validation
                     assertEquals(4, db.version)
                     db.query("SELECT * FROM notes").use { c ->
@@ -73,7 +77,7 @@ class AppDatabaseMigrationTest {
             fixture(1,name)
             Room.databaseBuilder(context,AppDatabase::class.java,name)
                 .addMigrations(AppDatabase.MIGRATION_2_3,AppDatabase.MIGRATION_3_4)
-                .allowMainThreadQueries().build().use { room ->
+                .allowMainThreadQueries().build().withRoom { room ->
                     try { room.openHelper.writableDatabase; fail("Unsupported schema unexpectedly opened") }
                     catch(expected: IllegalStateException) { assertTrue(expected.message.orEmpty().contains("migration",ignoreCase=true)) }
                 }
